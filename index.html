@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VidGrab – Video Downloader</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='none' stroke='%2338bdf8' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e6efff;background:linear-gradient(135deg,#060d24,#0b1f4d 55%,#0a3a6b);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+.logo{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+.logo span{font-size:30px;font-weight:700;letter-spacing:.5px}
+.logo b{color:#38bdf8}
+.box{width:100%;max-width:620px;text-align:center}
+h1{font-size:20px;font-weight:500;color:#b7c9ee;margin-bottom:18px}
+.row{display:flex;gap:8px;background:#0d2150;border:1px solid #23478c;border-radius:14px;padding:8px}
+input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font-size:16px;padding:10px 12px}
+input::placeholder{color:#6f8cc4}
+button{cursor:pointer;border:0;font-size:15px;font-weight:600;border-radius:10px;padding:10px 16px}
+.paste{background:#17336f;color:#cfe3ff}
+.go{background:#38bdf8;color:#04122e}
+button:hover{filter:brightness(1.1)}
+.err{color:#ff8b8b;margin-top:14px;min-height:20px;font-size:14px}
+.hide{display:none!important}
+.spin{animation:spin 1.6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loader{text-align:center}
+#loader p{margin-top:18px;color:#b7c9ee}
+.card{background:#0d2150;border:1px solid #23478c;border-radius:14px;padding:16px;text-align:left}
+.card img{width:100%;border-radius:10px;margin-bottom:12px;max-height:300px;object-fit:cover}
+.card h2{font-size:16px;font-weight:600;margin-bottom:14px;word-break:break-word}
+.opts{display:grid;gap:8px}
+.opts a{display:block;text-decoration:none;text-align:center;background:#38bdf8;color:#04122e;font-weight:600;padding:12px;border-radius:10px}
+.opts a.alt{background:#17336f;color:#cfe3ff}
+.opts a:hover{filter:brightness(1.1)}
+.again{margin-top:14px;background:transparent;color:#8fb0ea;text-decoration:underline;font-weight:500}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="globe" viewBox="0 0 64 64"><g fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"><circle cx="32" cy="32" r="27"/><ellipse cx="32" cy="32" rx="12" ry="27"/><path d="M6 24h52M6 40h52"/><path d="M32 5v54" stroke="#7dd3fc"/></g><circle cx="32" cy="32" r="4.5" fill="#7dd3fc"/></symbol>
+</defs></svg>
+
+<div class="logo"><svg width="44" height="44"><use href="#globe"/></svg><span>Vid<b>Grab</b></span></div>
+
+<div class="box" id="home">
+  <h1>Paste your video link</h1>
+  <div class="row">
+    <input id="url" type="url" placeholder="https://..." autocomplete="off">
+    <button class="paste" id="pasteBtn" type="button">Paste</button>
+    <button class="go" id="goBtn" type="button">Download</button>
+  </div>
+  <div class="err" id="err"></div>
+</div>
+
+<div id="loader" class="hide">
+  <svg class="spin" width="96" height="96"><use href="#globe"/></svg>
+  <p>Please wait...</p>
+</div>
+
+<div class="box hide" id="result">
+  <div class="card">
+    <img id="thumb" alt="">
+    <h2 id="title"></h2>
+    <div class="opts" id="opts"></div>
+  </div>
+  <button class="again" id="again" type="button">Download another video</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const home = $('home'), loader = $('loader'), result = $('result');
+function show(el){ [home, loader, result].forEach(x => x.classList.add('hide')); el.classList.remove('hide'); }
+
+$('pasteBtn').onclick = async () => {
+  try { $('url').value = (await navigator.clipboard.readText()).trim(); } catch(e) { $('url').focus(); }
+};
+$('url').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+$('goBtn').onclick = start;
+$('again').onclick = () => { $('url').value = ''; $('err').textContent = ''; show(home); };
+
+async function start(){
+  const url = $('url').value.trim();
+  $('err').textContent = '';
+  if (!/^https?:\/\/.+/i.test(url)) { $('err').textContent = 'Please paste a valid link.'; return; }
+  show(loader);
+  const wait = new Promise(r => setTimeout(r, 2500));
+  try {
+    const r = await fetch('/api/info?url=' + encodeURIComponent(url));
+    const d = await r.json();
+    await wait;
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    $('title').textContent = d.title;
+    $('thumb').src = d.thumbnail || '';
+    $('thumb').classList.toggle('hide', !d.thumbnail);
+    const base = '/api/download?url=' + encodeURIComponent(url) + '&name=' + encodeURIComponent(d.title) + '&q=';
+    const list = [['best','Download Video (Best quality)',''],['p720','Download Video (720p)','alt'],['p360','Download Video (360p)','alt'],['audio','Download Audio only','alt']];
+    $('opts').innerHTML = '';
+    list.forEach(([q, label, cls]) => {
+      const a = document.createElement('a');
+      a.href = base + q; a.textContent = label; a.className = cls;
+      $('opts').appendChild(a);
+    });
+    show(result);
+  } catch (e) {
+    await wait;
+    show(home);
+    $('err').textContent = e.message || 'Something went wrong. Try again.';
+  }
+}
+</script>
+</body>
+</html>
