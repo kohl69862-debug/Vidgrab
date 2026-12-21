@@ -1,10 +1,17 @@
 const express = require('express');
 const { spawn, execFile } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.static(path.join(__dirname, 'public')));
+const pub = path.join(__dirname, 'public');
+app.use(express.static(pub));
+app.get('/', (req, res) => {
+  const f = [path.join(pub, 'index.html'), path.join(__dirname, 'index.html')].find(p => fs.existsSync(p));
+  if (f) return res.sendFile(f);
+  res.status(500).send('index.html file not found. Please upload index.html to GitHub.');
+});
 
 // simple rate limit: 30 requests / minute / IP
 const hits = new Map();
