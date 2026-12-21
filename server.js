@@ -3,6 +3,16 @@ const { spawn, execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+// Optional YouTube cookies (Render Secret File at /etc/secrets/cookies.txt)
+let COOKIE_ARGS = [];
+try {
+  if (fs.existsSync('/etc/secrets/cookies.txt')) {
+    fs.copyFileSync('/etc/secrets/cookies.txt', '/tmp/cookies.txt');
+    COOKIE_ARGS = ['--cookies', '/tmp/cookies.txt'];
+    console.log('Cookies file loaded');
+  }
+} catch (e) { console.error('Cookies load failed', e.message); }
+
 const app = express();
 app.set('trust proxy', 1);
 const pub = path.join(__dirname, 'public');
@@ -40,9 +50,13 @@ function validUrl(u) {
 app.get('/api/info', (req, res) => {
   const url = String(req.query.url || '').trim();
   if (!validUrl(url)) return res.status(400).json({ error: 'Please paste a valid link.' });
-  execFile('yt-dlp', ['--no-playlist', '--no-warnings', '-J', '--', url],
-    { maxBuffer: 50 * 1024 * 1024, timeout: 60000 }, (err, stdout) => {
-      if (err) return res.status(422).json({ error: 'Could not get this video. The link may be private, invalid or unsupported.' });
+  execFile('yt-dlp', [...COOKIE_ARGS, '--no-playlist', '--no-warnings', '-J', '--', url],
+    { maxBuffer: 50 * 1024 * 1024, timeout: 60000 }, (err, stdout, stderr) => {
+      if (err) {
+        console.error('INFO ERROR:', String(stderr || err.message).slice(0, 600));
+        const bot = /sign in|not a bot|cookies/i.test(String(stderr));
+        return res.status(422).json({ error: bot ? 'This platform is blocking our server right now. Please try another link.' : 'Could not get this video. The link may be private, invalid or unsupported.' });
+      }
       try {
         const d = JSON.parse(stdout);
         res.json({ title: d.title || 'video', thumbnail: d.thumbnail || '', duration: d.duration || 0, uploader: d.uploader || '' });
@@ -55,7 +69,7 @@ app.get('/api/download', (req, res) => {
   const fmt = FORMATS[req.query.q] || FORMATS.best;
   if (!validUrl(url)) return res.status(400).send('Invalid link');
   const name = (String(req.query.name || 'video').replace(/[^\w\- ]+/g, '').trim().slice(0, 80) || 'video') + '.' + fmt.ext;
-  const p = spawn('yt-dlp', ['--no-playlist', '--no-warnings', '-f', fmt.f, '-o', '-', '--', url]);
+  const p = spawn('yt-dlp', [...COOKIE_ARGS, '--no-playlist', '--no-warnings', '-f', fmt.f, '-o', '-', '--', url]);
   let started = false;
   p.stdout.once('data', () => {
     started = true;
