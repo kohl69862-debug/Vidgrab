@@ -84,7 +84,7 @@ async function start(){
   $('err').textContent = '';
   if (!/^https?:\/\/.+/i.test(url)) { $('err').textContent = 'Please paste a valid link.'; return; }
   show(loader);
-  const wait = new Promise(r => setTimeout(r, 2500));
+  const wait = new Promise(r => setTimeout(r, 800));
   try {
     const r = await fetch('/api/info?url=' + encodeURIComponent(url));
     const d = await r.json();
